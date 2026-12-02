@@ -8,8 +8,11 @@ import meteordevelopment.meteorclient.systems.modules.Modules;
 import meteordevelopment.meteorclient.systems.modules.player.BreakDelay;
 import meteordevelopment.meteorclient.systems.modules.player.SpeedMine;
 import meteordevelopment.orbit.EventHandler;
+import meteordevelopment.orbit.EventPriority;
 import net.minecraft.block.Block;
 import net.minecraft.block.Blocks;
+import net.minecraft.entity.effect.StatusEffectInstance;
+import net.minecraft.entity.effect.StatusEffects;
 import net.minecraft.text.Text;
 import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.hit.HitResult;
@@ -115,8 +118,9 @@ public class BlockBreakControl extends Module {
         resetState();
     }
 
-    @EventHandler
-    private void onTick(TickEvent.Pre event) {
+    // Chay o TickEvent.Post voi do uu tien thap nhat de SpeedMine khong chay chen lai trong cung tick
+    @EventHandler(priority = EventPriority.LOWEST)
+    private void onTick(TickEvent.Post event) {
         if (mc.world == null || mc.player == null) return;
 
         boolean lookingAtTarget = false;
@@ -189,6 +193,9 @@ public class BlockBreakControl extends Module {
                     changedSpeedMine = true;
                     sm.toggle();
                 }
+                if (!desiredState) {
+                    clearSpeedMineHaste();
+                }
             }
         }
     }
@@ -206,8 +213,20 @@ public class BlockBreakControl extends Module {
             SpeedMine sm = Modules.get().get(SpeedMine.class);
             if (sm != null && sm.isActive() != prevSpeedMineActive) {
                 sm.toggle();
+                if (!prevSpeedMineActive) {
+                    clearSpeedMineHaste();
+                }
             }
             changedSpeedMine = false;
+        }
+    }
+
+    // Xoa hieu ung Haste gia do SpeedMine gan (giu nguyen Haste that tu Beacon)
+    private void clearSpeedMineHaste() {
+        if (mc.player == null) return;
+        StatusEffectInstance haste = mc.player.getStatusEffect(StatusEffects.HASTE);
+        if (haste != null && (!haste.isAmbient() || !haste.shouldShowParticles())) {
+            mc.player.removeStatusEffect(StatusEffects.HASTE);
         }
     }
 
