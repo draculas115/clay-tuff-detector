@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "claytuffdetector",
+  "version": "${version}",
+  "name": "Clay & Tuff Detector",
+  "description": "Phát hiện và phân biệt Clay, Tuff trong phạm vi 2 block theo hướng nhìn và kích hoạt phím tùy chỉnh.",
+  "authors": [
+    "CustomMod"
+  ],
+  "license": "MIT",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "com.example.claytuffdetector.ClayTuffDetectorClient"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.16.10",
+    "minecraft": "~1.21.11",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}
