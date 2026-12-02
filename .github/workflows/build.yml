@@ -1,240 +1,31 @@
-package com.example.claytuffdetector;
+name: Build Fabric Mod
 
-import net.fabricmc.api.ClientModInitializer;
-import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
-import net.minecraft.block.Block;
-import net.minecraft.block.Blocks;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.option.KeyBinding;
-import net.minecraft.client.util.InputUtil;
-import net.minecraft.text.Text;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.hit.BlockHitResult;
-import net.minecraft.util.hit.HitResult;
-import net.minecraft.util.math.BlockPos;
-import org.lwjgl.glfw.GLFW;
-import org.lwjgl.glfw.GLFWKeyCallback;
+on:
+  push:
+  workflow_dispatch:
 
-public class ClayTuffDetectorClient implements ClientModInitializer {
+jobs:
+  build:
+    runs-on: ubuntu-latest
 
-    // Tầm phát hiện ban đầu để bắt đầu TẮT BreakDelay (block)
-    private static final double ENTER_DISTANCE = 2.0;
-    // Tầm quét nối tiếp khi đang đào Clay/Tuff để giữ BreakDelay luôn TẮT (block)
-    private static final double KEEP_DISTANCE = 4.5;
-    // Số tick chờ trước khi BẬT lại BreakDelay khi rời khỏi Clay/Tuff (20 tick = 1 giây)
-    private static final int LEAVE_DELAY_TICKS = 8;
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-    private static final KeyBinding.Category CATEGORY =
-            KeyBinding.Category.create(Identifier.of("claytuffdetector", "main"));
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
 
-    private static KeyBinding customActionKey;
-    private static KeyBinding toggleScannerKey;
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
 
-    private enum TargetBlock {
-        CLAY,
-        TUFF,
-        OTHER
-    }
+      - name: Build with Gradle
+        run: ./gradlew build
 
-    private enum MeteorResult {
-        CHANGED,
-        ALREADY_MATCHED,
-        NOT_FOUND
-    }
-
-    private TargetBlock lastTarget = TargetBlock.OTHER;
-    private boolean scannerEnabled = true;
-    private boolean inTargetSession = false;
-    private boolean disabledBreakDelayByMod = false;
-    private int leaveTicks = 0;
-
-    @Override
-    public void onInitializeClient() {
-        customActionKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
-                "key.claytuffdetector.trigger",
-                InputUtil.Type.KEYSYM,
-                GLFW.GLFW_KEY_UNKNOWN,
-                CATEGORY
-        ));
-
-        toggleScannerKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
-                "key.claytuffdetector.toggle",
-                InputUtil.Type.KEYSYM,
-                GLFW.GLFW_KEY_H,
-                CATEGORY
-        ));
-
-        ClientTickEvents.END_CLIENT_TICK.register(this::onClientTick);
-    }
-
-    private void onClientTick(MinecraftClient client) {
-        if (client.player == null || client.world == null) {
-            inTargetSession = false;
-            leaveTicks = 0;
-            lastTarget = TargetBlock.OTHER;
-            disabledBreakDelayByMod = false;
-            return;
-        }
-
-        while (toggleScannerKey.wasPressed()) {
-            scannerEnabled = !scannerEnabled;
-            if (!scannerEnabled) {
-                if (disabledBreakDelayByMod) {
-                    setMeteorBreakDelay(true);
-                    disabledBreakDelayByMod = false;
-                }
-                inTargetSession = false;
-                leaveTicks = 0;
-                lastTarget = TargetBlock.OTHER;
-            }
-            client.player.sendMessage(
-                    Text.literal(scannerEnabled
-                            ? "§a[Clay/Tuff Detector] Đã BẬT quét"
-                            : "§c[Clay/Tuff Detector] Đã TẮT quét"),
-                    true
-            );
-        }
-
-        if (!scannerEnabled || client.currentScreen != null) {
-            return;
-        }
-
-        double scanDistance = inTargetSession ? KEEP_DISTANCE : ENTER_DISTANCE;
-        TargetBlock currentTarget = raycastTarget(client, scanDistance);
-        boolean isNowTarget = isClayOrTuff(currentTarget);
-
-        if (!inTargetSession) {
-            if (isNowTarget) {
-                inTargetSession = true;
-                leaveTicks = 0;
-                lastTarget = currentTarget;
-
-                MeteorResult result = setMeteorBreakDelay(false);
-                String blockLabel = (currentTarget == TargetBlock.CLAY)
-                        ? "§b[Phát hiện] CLAY"
-                        : "§e[Phát hiện] TUFF";
-
-                if (result == MeteorResult.CHANGED) {
-                    disabledBreakDelayByMod = true;
-                    client.player.sendMessage(Text.literal(blockLabel + " (Đã TẮT BreakDelay)"), true);
-                } else if (result == MeteorResult.ALREADY_MATCHED) {
-                    disabledBreakDelayByMod = false;
-                    client.player.sendMessage(Text.literal(blockLabel + " (BreakDelay đang TẮT)"), true);
-                } else {
-                    triggerRealKeyPress(client);
-                    client.player.sendMessage(Text.literal(blockLabel + " (Đã gửi phím GLFW)"), true);
-                }
-            }
-        } else {
-            if (isNowTarget) {
-                // Vẫn thấy Clay/Tuff phía trước (trong tầm 4.5 block) -> reset bộ đếm, giữ nguyên trạng thái TẮT
-                leaveTicks = 0;
-                if (currentTarget != lastTarget) {
-                    String blockLabel = (currentTarget == TargetBlock.CLAY)
-                            ? "§b[Phát hiện] CLAY"
-                            : "§e[Phát hiện] TUFF";
-                    client.player.sendMessage(Text.literal(blockLabel + " (Giữ nguyên)"), true);
-                    lastTarget = currentTarget;
-                }
-            } else {
-                // Tạm thời không thấy Clay/Tuff -> chờ đủ LEAVE_DELAY_TICKS mới bật lại BreakDelay
-                leaveTicks++;
-                if (leaveTicks >= LEAVE_DELAY_TICKS) {
-                    inTargetSession = false;
-                    leaveTicks = 0;
-                    lastTarget = TargetBlock.OTHER;
-
-                    if (disabledBreakDelayByMod) {
-                        setMeteorBreakDelay(true);
-                        disabledBreakDelayByMod = false;
-                        client.player.sendMessage(Text.literal("§7[Rời mục tiêu] Đã BẬT lại BreakDelay"), true);
-                    } else if (!hasMeteorBreakDelay()) {
-                        triggerRealKeyPress(client);
-                        client.player.sendMessage(Text.literal("§7[Rời mục tiêu] Block khác (Đã gửi phím GLFW)"), true);
-                    }
-                }
-            }
-        }
-    }
-
-    private TargetBlock raycastTarget(MinecraftClient client, double distance) {
-        HitResult hitResult = client.player.raycast(distance, 0.0F, false);
-        if (hitResult.getType() == HitResult.Type.BLOCK) {
-            BlockPos pos = ((BlockHitResult) hitResult).getBlockPos();
-            Block block = client.world.getBlockState(pos).getBlock();
-
-            if (block == Blocks.CLAY) {
-                return TargetBlock.CLAY;
-            } else if (block == Blocks.TUFF) {
-                return TargetBlock.TUFF;
-            }
-        }
-        return TargetBlock.OTHER;
-    }
-
-    private boolean isClayOrTuff(TargetBlock target) {
-        return target == TargetBlock.CLAY || target == TargetBlock.TUFF;
-    }
-
-    private boolean hasMeteorBreakDelay() {
-        return findMeteorBreakDelayModule() != null;
-    }
-
-    private Object findMeteorBreakDelayModule() {
-        try {
-            Class<?> modulesClass = Class.forName("meteordevelopment.meteorclient.systems.modules.Modules");
-            Object modules = modulesClass.getMethod("get").invoke(null);
-            if (modules == null) {
-                return null;
-            }
-            Iterable<?> allModules = (Iterable<?>) modulesClass.getMethod("getAll").invoke(modules);
-            for (Object module : allModules) {
-                String name = (String) module.getClass().getField("name").get(module);
-                if (name != null) {
-                    String normalized = name.replace("-", "").replace("_", "").replace(" ", "").toLowerCase();
-                    if (normalized.equals("breakdelay")) {
-                        return module;
-                    }
-                }
-            }
-        } catch (Throwable ignored) {
-            return null;
-        }
-        return null;
-    }
-
-    private MeteorResult setMeteorBreakDelay(boolean shouldBeActive) {
-        Object module = findMeteorBreakDelayModule();
-        if (module == null) {
-            return MeteorResult.NOT_FOUND;
-        }
-        try {
-            boolean active = (boolean) module.getClass().getMethod("isActive").invoke(module);
-            if (active != shouldBeActive) {
-                module.getClass().getMethod("toggle").invoke(module);
-                return MeteorResult.CHANGED;
-            }
-            return MeteorResult.ALREADY_MATCHED;
-        } catch (Throwable ignored) {
-            return MeteorResult.NOT_FOUND;
-        }
-    }
-
-    private void triggerRealKeyPress(MinecraftClient client) {
-        InputUtil.Key boundKey = KeyBindingHelper.getBoundKeyOf(customActionKey);
-        if (boundKey.equals(InputUtil.UNKNOWN_KEY) || boundKey.getCategory() != InputUtil.Type.KEYSYM) {
-            return;
-        }
-        long windowHandle = client.getWindow().getHandle();
-        int keyCode = boundKey.getCode();
-        int scancode = GLFW.glfwGetKeyScancode(keyCode);
-
-        GLFWKeyCallback prevCallback = GLFW.glfwSetKeyCallback(windowHandle, null);
-        if (prevCallback != null) {
-            GLFW.glfwSetKeyCallback(windowHandle, prevCallback);
-            prevCallback.invoke(windowHandle, keyCode, scancode, GLFW.GLFW_PRESS, 0);
-            prevCallback.invoke(windowHandle, keyCode, scancode, GLFW.GLFW_RELEASE, 0);
-        }
-    }
-}
+      - name: Upload JAR artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: clay-tuff-detector-jar
+          path: build/libs/*.jar
