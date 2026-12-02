@@ -29,5 +29,5 @@ jobs:
       - name: Upload JAR artifact
         uses: actions/upload-artifact@v4
         with:
-          name: clay-tuff-detector-jar
+          name: BlockBreakControl-jar
           path: build/libs/*.jar
