@@ -1,23 +1,24 @@
 {
   "schemaVersion": 1,
-  "id": "claytuffdetector",
+  "id": "clay-tuff-addon",
   "version": "${version}",
-  "name": "Clay & Tuff Detector",
-  "description": "Phát hiện và phân biệt Clay, Tuff trong phạm vi 2 block theo hướng nhìn và kích hoạt phím tùy chỉnh.",
+  "name": "Block Break Control",
+  "description": "Meteor addon tu dong bat/tat BreakDelay va SpeedMine theo block tuy chon.",
   "authors": [
-    "CustomMod"
+    "You"
   ],
-  "license": "MIT",
   "environment": "client",
   "entrypoints": {
-    "client": [
-      "com.example.claytuffdetector.ClayTuffDetectorClient"
+    "meteor": [
+      "com.claytuff.ClayTuffAddon"
     ]
   },
+  "custom": {
+    "meteor-client:color": "75,180,255"
+  },
   "depends": {
-    "fabricloader": ">=0.16.10",
-    "minecraft": "~1.21.11",
-    "java": ">=21",
-    "fabric-api": "*"
+    "fabricloader": ">=0.16.0",
+    "minecraft": "*",
+    "meteor-client": "*"
   }
 }
