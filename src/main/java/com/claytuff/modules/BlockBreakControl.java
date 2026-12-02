@@ -106,7 +106,7 @@ public class BlockBreakControl extends Module {
         super(
             Categories.Player,
             "block-break-control",
-            "Tu dong bat/tat BreakDelay va SpeedMine khi nhin vao cac block duoc chon."
+            "Tu dong bat/tat BreakDelay va SpeedMine khi nhin vao cac block duoc chon. | Made by draculass115"
         );
     }
 
