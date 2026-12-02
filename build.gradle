@@ -9,12 +9,28 @@ group = project.maven_group
 base {
     archivesName = project.archives_base_name
 }
+repositories {
+    // Giữ nguyên các dòng cũ của bạn ở đây (nếu có)
 
+    maven {
+        name = "meteor-maven"
+        url = "https://maven.meteordev.org/releases"
+    }
+    maven {
+        name = "meteor-maven-snapshots"
+        url = "https://maven.meteordev.org/snapshots"
+    }
+}
 dependencies {
     minecraft "com.mojang:minecraft:${project.minecraft_version}"
     mappings "net.fabricmc:yarn:${project.yarn_mappings}:v2"
     modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
     modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
+    dependencies {
+    // Giữ nguyên toàn bộ các dòng cũ của bạn ở đây
+
+    modImplementation "meteordevelopment:meteor-client:${project.minecraft_version}-SNAPSHOT"
+}
 }
 
 processResources {
