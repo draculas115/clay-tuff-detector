@@ -4,6 +4,7 @@ import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.minecraft.block.Block;
+import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.option.KeyBinding;
@@ -18,7 +19,11 @@ import org.lwjgl.glfw.GLFWKeyCallback;
 
 public class ClayTuffDetectorClient implements ClientModInitializer {
 
-    private static final double DETECT_DISTANCE = 2.0;
+    // Thời gian giữ TẮT BreakDelay khi không chọn block nào (block vừa vỡ / khoảng trống) - 20 tick = 1 giây
+    private static final int EMPTY_LEAVE_TICKS = 25;
+    // Thời gian chờ khi Block Selection chuyển sang một block rắn khác (Đá, Deepslate...)
+    private static final int OTHER_BLOCK_LEAVE_TICKS = 6;
+
     private static final KeyBinding.Category CATEGORY =
             KeyBinding.Category.create(Identifier.of("claytuffdetector", "main"));
 
@@ -28,7 +33,8 @@ public class ClayTuffDetectorClient implements ClientModInitializer {
     private enum TargetBlock {
         CLAY,
         TUFF,
-        OTHER
+        OTHER_BLOCK,
+        NONE
     }
 
     private enum MeteorResult {
@@ -37,9 +43,12 @@ public class ClayTuffDetectorClient implements ClientModInitializer {
         NOT_FOUND
     }
 
-    private TargetBlock lastTarget = TargetBlock.OTHER;
+    private TargetBlock lastTarget = TargetBlock.NONE;
     private boolean scannerEnabled = true;
+    private boolean inTargetSession = false;
     private boolean disabledBreakDelayByMod = false;
+    private int emptyTicks = 0;
+    private int otherBlockTicks = 0;
 
     @Override
     public void onInitializeClient() {
@@ -62,6 +71,8 @@ public class ClayTuffDetectorClient implements ClientModInitializer {
 
     private void onClientTick(MinecraftClient client) {
         if (client.player == null || client.world == null) {
+            resetSessionState();
+            disabledBreakDelayByMod = false;
             return;
         }
 
@@ -72,7 +83,7 @@ public class ClayTuffDetectorClient implements ClientModInitializer {
                     setMeteorBreakDelay(true);
                     disabledBreakDelayByMod = false;
                 }
-                lastTarget = TargetBlock.OTHER;
+                resetSessionState();
             }
             client.player.sendMessage(
                     Text.literal(scannerEnabled
@@ -86,56 +97,102 @@ public class ClayTuffDetectorClient implements ClientModInitializer {
             return;
         }
 
-        TargetBlock currentTarget = TargetBlock.OTHER;
-        HitResult hitResult = client.player.raycast(DETECT_DISTANCE, 0.0F, false);
+        TargetBlock currentTarget = getMeteorBlockSelectionTarget(client);
+        boolean isNowTarget = isClayOrTuff(currentTarget);
 
-        if (hitResult.getType() == HitResult.Type.BLOCK) {
-            BlockPos pos = ((BlockHitResult) hitResult).getBlockPos();
-            Block block = client.world.getBlockState(pos).getBlock();
+        if (!inTargetSession) {
+            if (isNowTarget) {
+                inTargetSession = true;
+                emptyTicks = 0;
+                otherBlockTicks = 0;
+                lastTarget = currentTarget;
 
-            if (block == Blocks.CLAY) {
-                currentTarget = TargetBlock.CLAY;
-            } else if (block == Blocks.TUFF) {
-                currentTarget = TargetBlock.TUFF;
-            }
-        }
-
-        if (currentTarget != lastTarget) {
-            boolean wasInTargetGroup = isClayOrTuff(lastTarget);
-            boolean isNowInTargetGroup = isClayOrTuff(currentTarget);
-
-            if (!wasInTargetGroup && isNowInTargetGroup) {
-                // Vừa nhìn vào Clay hoặc Tuff -> tắt Break Delay của Meteor
                 MeteorResult result = setMeteorBreakDelay(false);
-                String blockLabel = (currentTarget == TargetBlock.CLAY) ? "§b[Phát hiện] CLAY" : "§e[Phát hiện] TUFF";
+                String blockLabel = (currentTarget == TargetBlock.CLAY)
+                        ? "§b[Block Selection] CLAY"
+                        : "§e[Block Selection] TUFF";
 
                 if (result == MeteorResult.CHANGED) {
                     disabledBreakDelayByMod = true;
                     client.player.sendMessage(Text.literal(blockLabel + " (Đã TẮT BreakDelay)"), true);
                 } else if (result == MeteorResult.ALREADY_MATCHED) {
+                    disabledBreakDelayByMod = false;
                     client.player.sendMessage(Text.literal(blockLabel + " (BreakDelay đang TẮT)"), true);
                 } else {
                     triggerRealKeyPress(client);
                     client.player.sendMessage(Text.literal(blockLabel + " (Đã gửi phím GLFW)"), true);
                 }
-            } else if (wasInTargetGroup && !isNowInTargetGroup) {
-                // Rời khỏi Clay/Tuff sang block khác -> bật lại Break Delay nếu trước đó mod đã tắt
-                if (disabledBreakDelayByMod) {
-                    setMeteorBreakDelay(true);
-                    disabledBreakDelayByMod = false;
-                    client.player.sendMessage(Text.literal("§7[Rời mục tiêu] Đã BẬT lại BreakDelay"), true);
-                } else if (!hasMeteorBreakDelay()) {
-                    triggerRealKeyPress(client);
-                    client.player.sendMessage(Text.literal("§7[Rời mục tiêu] Block khác (Đã gửi phím GLFW)"), true);
-                }
-            } else if (isNowInTargetGroup) {
-                // Chuyển trực tiếp giữa Clay và Tuff -> giữ nguyên trạng thái
-                String blockLabel = (currentTarget == TargetBlock.CLAY) ? "§b[Phát hiện] CLAY" : "§e[Phát hiện] TUFF";
-                client.player.sendMessage(Text.literal(blockLabel + " (Giữ nguyên)"), true);
             }
-
-            lastTarget = currentTarget;
+        } else {
+            if (isNowTarget) {
+                // Khung Block Selection vẫn đang nằm trên Clay hoặc Tuff -> reset toàn bộ bộ đếm
+                emptyTicks = 0;
+                otherBlockTicks = 0;
+                if (currentTarget != lastTarget) {
+                    String blockLabel = (currentTarget == TargetBlock.CLAY)
+                            ? "§b[Block Selection] CLAY"
+                            : "§e[Block Selection] TUFF";
+                    client.player.sendMessage(Text.literal(blockLabel + " (Giữ nguyên)"), true);
+                    lastTarget = currentTarget;
+                }
+            } else if (currentTarget == TargetBlock.NONE) {
+                // Block vừa vỡ xong thành AIR hoặc chưa chạm tới block tiếp theo -> giữ TẮT thêm một khoảng dài hơn
+                emptyTicks++;
+                if (emptyTicks >= EMPTY_LEAVE_TICKS) {
+                    exitTargetSession(client);
+                }
+            } else {
+                // Khung Block Selection đã nhảy sang một block rắn khác (không phải Clay/Tuff)
+                otherBlockTicks++;
+                if (otherBlockTicks >= OTHER_BLOCK_LEAVE_TICKS) {
+                    exitTargetSession(client);
+                }
+            }
         }
+    }
+
+    private void exitTargetSession(MinecraftClient client) {
+        resetSessionState();
+
+        if (disabledBreakDelayByMod) {
+            setMeteorBreakDelay(true);
+            disabledBreakDelayByMod = false;
+            client.player.sendMessage(Text.literal("§7[Rời mục tiêu] Đã BẬT lại BreakDelay"), true);
+        } else if (!hasMeteorBreakDelay()) {
+            triggerRealKeyPress(client);
+            client.player.sendMessage(Text.literal("§7[Rời mục tiêu] Block khác (Đã gửi phím GLFW)"), true);
+        }
+    }
+
+    private void resetSessionState() {
+        inTargetSession = false;
+        emptyTicks = 0;
+        otherBlockTicks = 0;
+        lastTarget = TargetBlock.NONE;
+    }
+
+    /**
+     * Đọc đúng block mà module Block Selection của Meteor đang vẽ khung (mc.crosshairTarget + OutlineShape hợp lệ).
+     */
+    private TargetBlock getMeteorBlockSelectionTarget(MinecraftClient client) {
+        HitResult hitResult = client.crosshairTarget;
+        if (!(hitResult instanceof BlockHitResult blockHit) || hitResult.getType() != HitResult.Type.BLOCK) {
+            return TargetBlock.NONE;
+        }
+
+        BlockPos pos = blockHit.getBlockPos();
+        BlockState state = client.world.getBlockState(pos);
+        if (state.isAir() || state.getOutlineShape(client.world, pos).isEmpty()) {
+            return TargetBlock.NONE;
+        }
+
+        Block block = state.getBlock();
+        if (block == Blocks.CLAY) {
+            return TargetBlock.CLAY;
+        } else if (block == Blocks.TUFF) {
+            return TargetBlock.TUFF;
+        }
+        return TargetBlock.OTHER_BLOCK;
     }
 
     private boolean isClayOrTuff(TargetBlock target) {
