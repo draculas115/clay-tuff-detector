@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
-  "id": "clay-tuff-addon",
+  "id": "block-break-control",
   "version": "${version}",
-  "name": "Block Break Control",
-  "description": "Meteor addon tu dong bat/tat BreakDelay va SpeedMine theo block tuy chon.",
+  "name": "BlockBreakControl",
+  "description": "Tu dong bat/tat BreakDelay va SpeedMine theo block tuy chon. Made by draculass115",
   "authors": [
-    "You"
+    "draculass115"
   ],
   "environment": "client",
   "entrypoints": {
