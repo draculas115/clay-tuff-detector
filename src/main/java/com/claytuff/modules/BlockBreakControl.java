@@ -1,6 +1,9 @@
 package com.claytuff.modules;
 
 import meteordevelopment.meteorclient.events.world.TickEvent;
+import meteordevelopment.meteorclient.gui.GuiTheme;
+import meteordevelopment.meteorclient.gui.widgets.WWidget;
+import meteordevelopment.meteorclient.gui.widgets.containers.WVerticalList;
 import meteordevelopment.meteorclient.settings.*;
 import meteordevelopment.meteorclient.systems.modules.Categories;
 import meteordevelopment.meteorclient.systems.modules.Module;
@@ -11,7 +14,6 @@ import meteordevelopment.orbit.EventHandler;
 import meteordevelopment.orbit.EventPriority;
 import net.minecraft.block.Block;
 import net.minecraft.block.Blocks;
-import net.minecraft.entity.effect.StatusEffectInstance;
 import net.minecraft.entity.effect.StatusEffects;
 import net.minecraft.text.Text;
 import net.minecraft.util.hit.BlockHitResult;
@@ -95,6 +97,7 @@ public class BlockBreakControl extends Module {
     // Trang thai noi bo
     private boolean isTriggered = false;
     private int graceCounter = 0;
+    private int hasteClearTicks = 0;
 
     private boolean changedBreakDelay = false;
     private boolean prevBreakDelayActive = false;
@@ -106,8 +109,16 @@ public class BlockBreakControl extends Module {
         super(
             Categories.Player,
             "block-break-control",
-            "Tu dong bat/tat BreakDelay va SpeedMine khi nhin vao cac block duoc chon. | Made by draculass115"
+            "Tu dong bat/tat BreakDelay va SpeedMine khi nhin vao cac block duoc chon."
         );
+    }
+
+    @Override
+    public WWidget getWidget(GuiTheme theme) {
+        WVerticalList list = theme.verticalList();
+        list.add(theme.horizontalSeparator()).expandX();
+        list.add(theme.label("Made by draculass115")).centerX();
+        return list;
     }
 
     @Override
@@ -118,10 +129,21 @@ public class BlockBreakControl extends Module {
         resetState();
     }
 
-    // Chay o TickEvent.Post voi do uu tien thap nhat de SpeedMine khong chay chen lai trong cung tick
     @EventHandler(priority = EventPriority.LOWEST)
-    private void onTick(TickEvent.Post event) {
+    private void onTickPre(TickEvent.Pre event) {
+        if (hasteClearTicks > 0) {
+            forceClearHaste();
+        }
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST)
+    private void onTickPost(TickEvent.Post event) {
         if (mc.world == null || mc.player == null) return;
+
+        if (hasteClearTicks > 0) {
+            forceClearHaste();
+            hasteClearTicks--;
+        }
 
         boolean lookingAtTarget = false;
         Block targetBlock = null;
@@ -148,6 +170,8 @@ public class BlockBreakControl extends Module {
                         true
                     );
                 }
+            } else if (controlSpeedMine.get() && speedMineAction.get() == ActionMode.Disable) {
+                forceClearHaste();
             }
         } else if (isTriggered) {
             if (graceCounter > 0) {
@@ -194,7 +218,7 @@ public class BlockBreakControl extends Module {
                     sm.toggle();
                 }
                 if (!desiredState) {
-                    clearSpeedMineHaste();
+                    scheduleHasteClear();
                 }
             }
         }
@@ -211,21 +235,29 @@ public class BlockBreakControl extends Module {
 
         if (changedSpeedMine) {
             SpeedMine sm = Modules.get().get(SpeedMine.class);
-            if (sm != null && sm.isActive() != prevSpeedMineActive) {
-                sm.toggle();
+            if (sm != null) {
+                if (sm.isActive() != prevSpeedMineActive) {
+                    sm.toggle();
+                }
                 if (!prevSpeedMineActive) {
-                    clearSpeedMineHaste();
+                    scheduleHasteClear();
                 }
             }
             changedSpeedMine = false;
         }
     }
 
-    // Xoa hieu ung Haste gia do SpeedMine gan (giu nguyen Haste that tu Beacon)
-    private void clearSpeedMineHaste() {
+    private void scheduleHasteClear() {
+        hasteClearTicks = 5;
+        forceClearHaste();
+        mc.execute(this::forceClearHaste);
+    }
+
+    private void forceClearHaste() {
         if (mc.player == null) return;
-        StatusEffectInstance haste = mc.player.getStatusEffect(StatusEffects.HASTE);
-        if (haste != null && (!haste.isAmbient() || !haste.shouldShowParticles())) {
+        SpeedMine sm = Modules.get().get(SpeedMine.class);
+        if (sm != null && sm.isActive()) return;
+        if (mc.player.hasStatusEffect(StatusEffects.HASTE)) {
             mc.player.removeStatusEffect(StatusEffects.HASTE);
         }
     }
@@ -233,6 +265,7 @@ public class BlockBreakControl extends Module {
     private void resetState() {
         isTriggered = false;
         graceCounter = 0;
+        hasteClearTicks = 0;
         changedBreakDelay = false;
         changedSpeedMine = false;
     }
