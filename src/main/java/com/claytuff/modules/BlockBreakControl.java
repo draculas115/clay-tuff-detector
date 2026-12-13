@@ -117,7 +117,7 @@ public class BlockBreakControl extends Module {
     public WWidget getWidget(GuiTheme theme) {
         WVerticalList list = theme.verticalList();
         list.add(theme.horizontalSeparator()).expandX();
-        list.add(theme.label("Made by draculass115")).centerX();
+        list.add(theme.label("Made by draculass115 • v1.2")).centerX();
         return list;
     }
 
@@ -131,7 +131,7 @@ public class BlockBreakControl extends Module {
 
     @EventHandler(priority = EventPriority.LOWEST)
     private void onTickPre(TickEvent.Pre event) {
-        if (hasteClearTicks > 0) {
+        if (shouldKeepHasteCleared()) {
             forceClearHaste();
         }
     }
@@ -139,11 +139,6 @@ public class BlockBreakControl extends Module {
     @EventHandler(priority = EventPriority.LOWEST)
     private void onTickPost(TickEvent.Post event) {
         if (mc.world == null || mc.player == null) return;
-
-        if (hasteClearTicks > 0) {
-            forceClearHaste();
-            hasteClearTicks--;
-        }
 
         boolean lookingAtTarget = false;
         Block targetBlock = null;
@@ -170,8 +165,6 @@ public class BlockBreakControl extends Module {
                         true
                     );
                 }
-            } else if (controlSpeedMine.get() && speedMineAction.get() == ActionMode.Disable) {
-                forceClearHaste();
             }
         } else if (isTriggered) {
             if (graceCounter > 0) {
@@ -193,6 +186,19 @@ public class BlockBreakControl extends Module {
                 }
             }
         }
+
+        // Luon quet don Haste o cuoi moi tick trong suot phien tat SpeedMine (ke ca trong luc cho grace-ticks)
+        if (shouldKeepHasteCleared()) {
+            forceClearHaste();
+            if (hasteClearTicks > 0) {
+                hasteClearTicks--;
+            }
+        }
+    }
+
+    private boolean shouldKeepHasteCleared() {
+        return hasteClearTicks > 0
+            || (isTriggered && controlSpeedMine.get() && speedMineAction.get() == ActionMode.Disable);
     }
 
     private void applyModules() {
@@ -248,7 +254,7 @@ public class BlockBreakControl extends Module {
     }
 
     private void scheduleHasteClear() {
-        hasteClearTicks = 5;
+        hasteClearTicks = 10;
         forceClearHaste();
         mc.execute(this::forceClearHaste);
     }
@@ -257,7 +263,11 @@ public class BlockBreakControl extends Module {
         if (mc.player == null) return;
         SpeedMine sm = Modules.get().get(SpeedMine.class);
         if (sm != null && sm.isActive()) return;
+
         if (mc.player.hasStatusEffect(StatusEffects.HASTE)) {
+            if (sm != null) {
+                sm.onDeactivate();
+            }
             mc.player.removeStatusEffect(StatusEffects.HASTE);
         }
     }
