@@ -187,7 +187,6 @@ public class BlockBreakControl extends Module {
             }
         }
 
-        // Luon quet don Haste o cuoi moi tick trong suot phien tat SpeedMine (ke ca trong luc cho grace-ticks)
         if (shouldKeepHasteCleared()) {
             forceClearHaste();
             if (hasteClearTicks > 0) {
@@ -265,9 +264,6 @@ public class BlockBreakControl extends Module {
         if (sm != null && sm.isActive()) return;
 
         if (mc.player.hasStatusEffect(StatusEffects.HASTE)) {
-            if (sm != null) {
-                sm.onDeactivate();
-            }
             mc.player.removeStatusEffect(StatusEffects.HASTE);
         }
     }
